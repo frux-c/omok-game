@@ -1,0 +1,304 @@
+package omok.gui;
+
+import omok.game.Controller;
+import omok.game.Player;
+import omok.net.NetworkAdapter;
+
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import java.awt.*;
+
+public class GameGUIFactory {
+    public enum Type{
+        LOCAL_GUI,
+        ONLINE_GUI;
+    }
+    private GameGUIFactory(){}
+    public static GameGUI createGUI(Type type){
+        switch (type){
+            case LOCAL_GUI -> {
+                return new LocalGameGUI();
+            }
+            case ONLINE_GUI -> {
+                return new OnlineGameGUI();
+            }
+            default -> { return null;}
+        }
+    }
+    private static class LocalGameGUI extends GameGUI {
+        Controller.GameMode mode;
+        JLabel statusLabel;
+        public LocalGameGUI(){
+            super();
+            statusLabel = new JLabel("Idle");
+            init();
+        }
+        @Override
+        protected void init(){
+            super.init();
+            boardPanel.addClickListener((x,y) ->
+                boardPanel.setRecentPlace(controller.getRecentPlace())
+            );
+        }
+        private void play(){
+            if(boardPanel.isUnlocked()){
+                int out = JOptionPane.showConfirmDialog(this,"Confirm Restart");
+                if(out != 0) return;
+            }
+            JOptionPane.showMessageDialog(this,"Game started");
+            controller.setDefaultHumanPlayers();
+            controller.setStartingPlayer(controller.getPlayer());
+            controller.startGame();
+            boardPanel.unlockBoard();
+            boardPanel.reset();
+            statusLabel.setText(String.format("Turn : %s (%s)",controller.getCurrentPlayer(),controller.getCurrentPlayer().getId()));
+        }
+        @Override
+        protected void setToolBar(JToolBar toolBar){
+            JButton lan = createCustomButton(null,"Not Implemented yet","./res/wifi_icon.gif");
+            toolBar.add(lan);
+            JButton play = createCustomButton(null,"Start Game, restart's game if pressed mid game","./res/play_button.gif");
+            toolBar.add(play);
+        }
+        @Override
+        protected void setTopPanel(JPanel panel){
+            SpringLayout layout = new SpringLayout();
+            panel.setLayout(layout);
+
+            JButton play = new JButton("Play");
+            JLabel label = new JLabel("Strategies : ");
+            JComboBox<Controller.GameMode> comboBox = new JComboBox(Controller.GameMode.values());
+            label.setPreferredSize(
+                    new Dimension(
+                            (int)label.getPreferredSize().getWidth(),
+                            (int)comboBox.getPreferredSize().getHeight()));
+            panel.add(play);
+            panel.add(label);
+            panel.add(comboBox);
+
+            int pad = 15;
+            layout.putConstraint(SpringLayout.WEST,play,pad,SpringLayout.WEST,panel);
+            layout.putConstraint(SpringLayout.EAST,label,-pad + 10,SpringLayout.WEST,comboBox);
+            layout.putConstraint(SpringLayout.EAST,comboBox,-pad,SpringLayout.EAST,panel);
+
+            pad = 5;
+            layout.putConstraint(SpringLayout.SOUTH,play,-pad,SpringLayout.SOUTH,panel);
+            layout.putConstraint(SpringLayout.SOUTH,label,-pad,SpringLayout.SOUTH,panel);
+            layout.putConstraint(SpringLayout.SOUTH,comboBox,-pad,SpringLayout.SOUTH,panel);
+
+            play.addActionListener(e -> play());
+
+            mode = (Controller.GameMode)comboBox.getSelectedItem();
+            comboBox.addActionListener(e -> mode = (Controller.GameMode)comboBox.getSelectedItem());
+            comboBox.addActionListener(e -> System.out.println(comboBox.getSelectedItem()));
+        }
+        @Override
+        protected void setBottomPanel(JPanel panel){
+            panel.setPreferredSize(new Dimension(WIDTH,20));
+            SpringLayout layout = new SpringLayout();
+            panel.setLayout(layout);
+            JLabel statusLabel = new JLabel("IDLE");
+            panel.add(statusLabel);
+
+            layout.putConstraint(SpringLayout.WEST,statusLabel,15,SpringLayout.WEST,panel);
+            layout.putConstraint(SpringLayout.NORTH,statusLabel,0,SpringLayout.NORTH,panel);
+
+            boardPanel.addClickListener((x,y) -> {
+                Player tmp = controller.getCurrentPlayer();
+                statusLabel.setText(String.format("Turn : %s (%s)",tmp,tmp.getId()));
+            });
+        }
+    }
+    public static GameGUI createLocalGUI(){
+        return new LocalGameGUI();
+    }
+    public static GameGUI createOnlineGUI(int port){
+        return new OnlineGameGUI(port);
+    }
+    public static GameGUI createOnlineGUI(){
+        return new OnlineGameGUI();
+    }
+    private static class OnlineGameGUI extends GameGUI {
+        RunnableNetworkGUI networkGUI;
+        JLabel statusLabel;
+        int port;
+        public OnlineGameGUI(int port){
+            this.port = port;
+            init();
+        }
+        public OnlineGameGUI(){
+            this(8000);
+        }
+        @Override
+        protected void init(){
+            networkGUI = new RunnableNetworkGUI(this.port);
+            networkGUI.addMessageListener(this::onReceivedMessage);
+            statusLabel = new JLabel("Idle (Disconnected)");
+            boardPanel.addClickListener((x,y) -> {
+                controller.placeStone(x,y);
+                networkGUI.getAdapter().writeMove(x,y);
+                boardPanel.setRecentPlace(controller.getRecentPlace());
+                boardPanel.lockBoard();
+                networkGUI.printToDisplay(" < " + RunnableNetworkGUI.parseToPrint(NetworkAdapter.MessageType.MOVE,x,y) + "\n",true);
+                statusLabel.setText(boardPanel.isUnlocked()?"Your turn.":"Opponent's turn.");
+            });
+            networkGUI.addConnectionEventListener(e -> statusLabel.setText("Idle (" + (e?"Connected":"Disconnected") + ")"));
+            super.init();
+        }
+        protected void play(){
+            // TODO : ask network if network is connected
+            if(!networkGUI.isConnected()){
+                JOptionPane.showConfirmDialog(this,"Not Connected to client!","Error",JOptionPane.DEFAULT_OPTION,JOptionPane.ERROR_MESSAGE);
+                return;
+            }
+            NetworkAdapter adapter = networkGUI.getAdapter();
+            adapter.writePlay();
+        }
+        protected void onReceivedMessage(NetworkAdapter.MessageType type, int x, int y){
+            NetworkAdapter adapter = networkGUI.getAdapter();
+            switch (type){
+                case PLAY -> {
+                    /** opponent is requesting a new game */
+                    Object[] options = {"Accept(First)","Accept", "Deny"};
+                    int opt = JOptionPane.showOptionDialog(this,
+                            "Client is requesting to play a new game.",
+                            "Play Request",
+                            JOptionPane.YES_NO_OPTION,
+                            JOptionPane.QUESTION_MESSAGE,
+                            null,
+                            options,
+                            options[1]);
+                    switch (opt){
+                        case 0 -> {
+                            boardPanel.reset();
+                            boardPanel.unlockBoard();
+                            controller.setDefaultHumanPlayers();
+                            controller.setStartingPlayer(controller.getPlayer());
+                            controller.startGame();
+                            adapter.writePlayAck(true,false);
+                        }
+                        case 1 -> {
+                            boardPanel.reset();
+                            controller.setDefaultHumanPlayers();
+                            controller.setStartingPlayer(controller.getOpponent());
+                            controller.startGame();
+                            adapter.writePlayAck(true,true);
+                        }
+                        case 2 -> {
+                            adapter.writePlayAck(false,false);
+                            return;
+                        }
+                    }
+
+                }
+                case PLAY_ACK -> {
+                    if(x == 0){
+                        /** request was denied */
+                        JOptionPane.showConfirmDialog(this,"Request was denied.","Message",JOptionPane.DEFAULT_OPTION,JOptionPane.ERROR_MESSAGE);
+                        return;
+                    }
+                    boardPanel.reset();
+                    controller.setDefaultHumanPlayers();
+                    if(y == 1){
+                        controller.setStartingPlayer(controller.getOpponent());
+                        boardPanel.unlockBoard();
+                    }
+                    else{
+                        controller.setStartingPlayer(controller.getPlayer());
+                    }
+                    controller.startGame();
+                }
+                case MOVE -> {
+                    if(!controller.placeStone(x,y)) return;
+                    adapter.writeMoveAck(x,y);
+                    networkGUI.printToDisplay(
+                            " < " + RunnableNetworkGUI.parseToPrint(NetworkAdapter.MessageType.MOVE_ACK,x,y) +"\n",
+                            true);
+                    boardPanel.setRecentPlace(controller.getRecentPlace());
+                    boardPanel.unlockBoard();
+                    boardPanel.checkWinningRow();
+                    announceWinner();
+                }
+                case MOVE_ACK -> {
+                    return;
+                }
+                case CLOSE -> {
+                    boardPanel.lockBoard();
+                    adapter.close();
+                }
+                case QUIT -> {
+                    boardPanel.lockBoard();
+                    JOptionPane.showConfirmDialog(this,"Opponent has exited the game.","Info",JOptionPane.DEFAULT_OPTION,JOptionPane.INFORMATION_MESSAGE);
+                    boardPanel.reset();
+                }
+            }
+            if(networkGUI.isConnected())
+                statusLabel.setText(boardPanel.isUnlocked()?"Your turn.":"Opponent's turn.");
+        }
+        @Override
+        protected void setMenu(JMenuBar menu){
+            super.setMenu(menu);
+            // game options
+            JMenu gameMenu = new JMenu("Game");
+            JMenuItem play = new JMenuItem("Play"),
+                    restart = new JMenuItem("Restart");
+            play.addActionListener(this::startGame);
+            play.setToolTipText("Start Game; Restart's game if pressed mid game");
+            restart.addActionListener(this::startGame);
+            gameMenu.add(play);
+            gameMenu.add(restart);
+            menu.add(gameMenu);
+        }
+        @Override
+        protected void setToolBar(JToolBar toolBar){
+            JButton pair = createCustomButton(null,"Opens setting to pair with others.",RESOURCE_PATH + "paired.gif");
+            JButton play = createCustomButton(null,"Start Game, restart's game if pressed mid game",RESOURCE_PATH + "play_button.gif");
+            toolBar.add(pair);
+            toolBar.add(play);
+
+            play.addActionListener(e -> play());
+            pair.addActionListener(e -> viewNetworkGUI());
+        }
+        @Override
+        protected void setTopPanel(JPanel panel) {
+            panel.setPreferredSize(new Dimension(WIDTH,60));
+            panel.setMinimumSize(new Dimension(WIDTH,60));
+            JButton play = new JButton("Play");
+            JButton pair = new JButton("Pair");
+
+            SpringLayout layout = new SpringLayout();
+            panel.setLayout(layout);
+
+            panel.add(play);
+            panel.add(pair);
+            panel.add(statusLabel);
+
+            networkGUI.addConnectionEventListener(connected -> pair.setText(connected?"Paired...":"Pair"));
+
+            int pad = 15;
+
+            layout.putConstraint(SpringLayout.WEST,play,pad,SpringLayout.WEST,panel);
+            layout.putConstraint(SpringLayout.WEST,pair,pad-10,SpringLayout.EAST,play);
+
+            layout.putConstraint(SpringLayout.NORTH,play,pad-5,SpringLayout.NORTH,panel);
+            layout.putConstraint(SpringLayout.NORTH,pair,pad-5,SpringLayout.NORTH,panel);
+
+//            layout.putConstraint(SpringLayout.NORTH,statusLabel,pad,SpringLayout.SOUTH,play);
+            layout.putConstraint(SpringLayout.WEST,statusLabel,pad,SpringLayout.WEST,panel);
+            layout.putConstraint(SpringLayout.NORTH,statusLabel,40,SpringLayout.NORTH,panel);
+
+            play.addActionListener(e -> play());
+
+            pair.addActionListener(e -> viewNetworkGUI());
+
+        }
+        @Override
+        protected void setBottomPanel(JPanel panel) {
+            panel.setPreferredSize(new Dimension(WIDTH,10));
+        }
+        protected void viewNetworkGUI(){
+            if(networkGUI.isVisible()) return;
+            SwingUtilities.invokeLater(() -> networkGUI.setVisible(true));
+        }
+    }
+}
