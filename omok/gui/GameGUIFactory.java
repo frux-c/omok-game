@@ -5,13 +5,17 @@ import omok.game.Player;
 import omok.net.NetworkAdapter;
 
 import javax.swing.*;
-import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
+import omok.util.Requests;
+import org.json.*; /** https://mvnrepository.com/artifact/org.json/json */
 public class GameGUIFactory {
     public enum Type{
         LOCAL_GUI,
-        ONLINE_GUI;
+        ONLINE_SOCKET_GUI,
+        ONLINE_HTTP_GUI;
     }
     private GameGUIFactory(){}
     public static GameGUI createGUI(Type type){
@@ -19,28 +23,45 @@ public class GameGUIFactory {
             case LOCAL_GUI -> {
                 return new LocalGameGUI();
             }
-            case ONLINE_GUI -> {
-                return new OnlineGameGUI();
+            case ONLINE_HTTP_GUI -> {
+                return new OnlineHttpGameGUI();
+            }
+            case ONLINE_SOCKET_GUI -> {
+                return new OnlineSocketGameGUI();
             }
             default -> { return null;}
         }
     }
+    public static GameGUI createLocalGUI(){
+        return new LocalGameGUI();
+    }
+    public static GameGUI createOnlineHttpGUI(){
+        return new OnlineHttpGameGUI();
+    }
+    public static GameGUI createOnlineSocketGUI(int port){
+        return new OnlineSocketGameGUI(port);
+    }
+    public static GameGUI createOnlineSocketGUI(){
+        return new OnlineSocketGameGUI();
+    }
     private static class LocalGameGUI extends GameGUI {
         Controller.GameMode mode;
         JLabel statusLabel;
+        JComboBox<Object> comboBox;
         public LocalGameGUI(){
             super();
             statusLabel = new JLabel("Idle");
+            comboBox = new JComboBox(Controller.GameMode.values());
             init();
         }
         @Override
         protected void init(){
             super.init();
             boardPanel.addClickListener((x,y) ->
-                boardPanel.setRecentPlace(controller.getRecentPlace())
+                    boardPanel.setRecentPlace(controller.getRecentPlace())
             );
         }
-        private void play(){
+        protected void play(){
             if(boardPanel.isUnlocked()){
                 int out = JOptionPane.showConfirmDialog(this,"Confirm Restart");
                 if(out != 0) return;
@@ -62,12 +83,13 @@ public class GameGUIFactory {
         }
         @Override
         protected void setTopPanel(JPanel panel){
+            panel.setPreferredSize(new Dimension(WIDTH,60));
+            panel.setMinimumSize(new Dimension(WIDTH,60));
             SpringLayout layout = new SpringLayout();
             panel.setLayout(layout);
 
             JButton play = new JButton("Play");
             JLabel label = new JLabel("Strategies : ");
-            JComboBox<Controller.GameMode> comboBox = new JComboBox(Controller.GameMode.values());
             label.setPreferredSize(
                     new Dimension(
                             (int)label.getPreferredSize().getWidth(),
@@ -81,15 +103,13 @@ public class GameGUIFactory {
             layout.putConstraint(SpringLayout.EAST,label,-pad + 10,SpringLayout.WEST,comboBox);
             layout.putConstraint(SpringLayout.EAST,comboBox,-pad,SpringLayout.EAST,panel);
 
-            pad = 5;
+            pad = 10;
             layout.putConstraint(SpringLayout.SOUTH,play,-pad,SpringLayout.SOUTH,panel);
             layout.putConstraint(SpringLayout.SOUTH,label,-pad,SpringLayout.SOUTH,panel);
             layout.putConstraint(SpringLayout.SOUTH,comboBox,-pad,SpringLayout.SOUTH,panel);
 
             play.addActionListener(e -> play());
 
-            mode = (Controller.GameMode)comboBox.getSelectedItem();
-            comboBox.addActionListener(e -> mode = (Controller.GameMode)comboBox.getSelectedItem());
             comboBox.addActionListener(e -> System.out.println(comboBox.getSelectedItem()));
         }
         @Override
@@ -109,24 +129,90 @@ public class GameGUIFactory {
             });
         }
     }
-    public static GameGUI createLocalGUI(){
-        return new LocalGameGUI();
+    private static class OnlineHttpGameGUI extends LocalGameGUI{
+        private JSONObject jsonObject;
+        private static String ENDPOINT = "http://omok.atwebpages.com";
+        private static String INFO_ENDPOINT = ENDPOINT + "/info";
+        private static String NEW_GAME_ENDPOINT = ENDPOINT + "/new/?strategy=%s";
+        private static String PLAY_ENDPOINT = ENDPOINT + "/play/?pid=%s&x=%s&y=%s";
+        private static ExecutorService executorService = Executors.newFixedThreadPool(3);
+        public OnlineHttpGameGUI(){
+            super();
+            jsonObject = new JSONObject();
+        }
+        @Override
+        protected void setupPlayAction(){
+            boardPanel.addClickListener((x,y) -> {
+                controller.placeStone(x,y);
+                executorService.submit(() -> {
+                    boardPanel.lockBoard();
+                    JSONObject obj = new JSONObject(Requests.sendRequest(
+                            String.format(PLAY_ENDPOINT,jsonObject.get("pid"),x,y)
+                    ));
+                    if(!obj.getBoolean("response")){
+                        controller.getBoard().placeStone(x,y,null); /** move wasn't acknowledged */
+                        controller.switchPlayer(); /** revert back to player */
+                        boardPanel.unlockBoard();
+                        return;
+                    }
+                    announceWinner();
+                    JSONObject moveObj = obj.getJSONObject("move");
+                    controller.placeStone(moveObj.getInt("x"),moveObj.getInt("y"));
+                    boardPanel.setRecentPlace(controller.getRecentPlace());
+                    boardPanel.unlockBoard();
+                    announceWinner();
+                });
+
+            });
+        }
+        protected void setupComboBox(){
+            JSONObject object = new JSONObject(Requests.sendRequest(INFO_ENDPOINT));
+            JSONArray arr = object.getJSONArray("strategies");
+            comboBox.removeAllItems();
+            for(int i = 0; i < arr.length(); i++){
+                comboBox.addItem(arr.get(i));
+            }
+        }
+        protected void play(){
+            if(boardPanel.isUnlocked()){
+                int out = JOptionPane.showConfirmDialog(this,"Confirm Restart");
+                if(out != 0) return;
+            }
+            executorService.submit(() -> {
+                JSONObject obj = new JSONObject(Requests.sendRequest(
+                        String.format(NEW_GAME_ENDPOINT,comboBox.getSelectedItem())));
+                if(obj.getBoolean("response")){
+                    jsonObject.put("pid",obj.getString("pid"));
+                    JOptionPane.showMessageDialog(this,"Game has Started.");
+                    boardPanel.unlockBoard();
+                }
+                else{
+                    JOptionPane.showMessageDialog(this,obj.getString("reason"));
+                }
+            });
+            controller.setDefaultHumanPlayers();
+            controller.setStartingPlayer(controller.getPlayer());
+            controller.startGame();
+            boardPanel.reset();
+            statusLabel.setText(String.format("Turn : %s (%s)",
+                    controller.getCurrentPlayer(),controller.getCurrentPlayer().getId()));
+        }
+
+        @Override
+        protected void setTopPanel(JPanel panel) {
+            super.setTopPanel(panel);
+            setupComboBox();
+        }
     }
-    public static GameGUI createOnlineGUI(int port){
-        return new OnlineGameGUI(port);
-    }
-    public static GameGUI createOnlineGUI(){
-        return new OnlineGameGUI();
-    }
-    private static class OnlineGameGUI extends GameGUI {
+    private static class OnlineSocketGameGUI extends GameGUI {
         RunnableNetworkGUI networkGUI;
         JLabel statusLabel;
         int port;
-        public OnlineGameGUI(int port){
+        public OnlineSocketGameGUI(int port){
             this.port = port;
             init();
         }
-        public OnlineGameGUI(){
+        public OnlineSocketGameGUI(){
             this(8000);
         }
         @Override
@@ -290,7 +376,6 @@ public class GameGUIFactory {
             play.addActionListener(e -> play());
 
             pair.addActionListener(e -> viewNetworkGUI());
-
         }
         @Override
         protected void setBottomPanel(JPanel panel) {
