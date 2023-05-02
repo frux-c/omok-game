@@ -59,15 +59,21 @@ public class GameGUIFactory {
         protected void init(){
             super.init();
 <<<<<<< Updated upstream
+<<<<<<< Updated upstream
             boardPanel.addClickListener((x,y) ->
                     boardPanel.setRecentPlace(controller.getRecentPlace())
             );
 =======
+=======
+>>>>>>> Stashed changes
             boardPanel.addClickListener((x,y) -> {
                 boardPanel.setRecentPlace(controller.getRecentPlace());
                 Player tmp = controller.getCurrentPlayer();
                 statusLabel.setText(String.format("Turn : %s (%s)", tmp, tmp.getId()));
             });
+<<<<<<< Updated upstream
+>>>>>>> Stashed changes
+=======
 >>>>>>> Stashed changes
         }
         protected void play(){
@@ -216,6 +222,7 @@ public class GameGUIFactory {
         }
     }
 <<<<<<< Updated upstream
+<<<<<<< Updated upstream
     private static class OnlineHttpGameGUI extends LocalGameGUI{
         private JSONObject jsonObject;
         private static String ENDPOINT = "http://omok.atwebpages.com";
@@ -291,6 +298,8 @@ public class GameGUIFactory {
             setupComboBox();
         }
     }
+=======
+>>>>>>> Stashed changes
 =======
 >>>>>>> Stashed changes
     private static class OnlineSocketGameGUI extends GameGUI {
