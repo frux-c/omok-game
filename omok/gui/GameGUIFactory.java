@@ -1,6 +1,7 @@
 package omok.gui;
 
 import omok.game.Controller;
+import omok.game.HumanPlayer;
 import omok.game.Player;
 import omok.net.NetworkAdapter;
 
@@ -57,9 +58,17 @@ public class GameGUIFactory {
         @Override
         protected void init(){
             super.init();
+<<<<<<< Updated upstream
             boardPanel.addClickListener((x,y) ->
                     boardPanel.setRecentPlace(controller.getRecentPlace())
             );
+=======
+            boardPanel.addClickListener((x,y) -> {
+                boardPanel.setRecentPlace(controller.getRecentPlace());
+                Player tmp = controller.getCurrentPlayer();
+                statusLabel.setText(String.format("Turn : %s (%s)", tmp, tmp.getId()));
+            });
+>>>>>>> Stashed changes
         }
         protected void play(){
             if(boardPanel.isUnlocked()){
@@ -76,9 +85,9 @@ public class GameGUIFactory {
         }
         @Override
         protected void setToolBar(JToolBar toolBar){
-            JButton lan = createCustomButton(null,"Not Implemented yet","./res/wifi_icon.gif");
+            JButton lan = createCustomButton(null,"Not Implemented yet",RESOURCE_PATH + "wifi_icon.gif");
             toolBar.add(lan);
-            JButton play = createCustomButton(null,"Start Game, restart's game if pressed mid game","./res/play_button.gif");
+            JButton play = createCustomButton(null,"Start Game, restart's game if pressed mid game",RESOURCE_PATH + "play_button.gif");
             toolBar.add(play);
         }
         @Override
@@ -117,18 +126,96 @@ public class GameGUIFactory {
             panel.setPreferredSize(new Dimension(WIDTH,20));
             SpringLayout layout = new SpringLayout();
             panel.setLayout(layout);
-            JLabel statusLabel = new JLabel("IDLE");
             panel.add(statusLabel);
 
             layout.putConstraint(SpringLayout.WEST,statusLabel,15,SpringLayout.WEST,panel);
             layout.putConstraint(SpringLayout.NORTH,statusLabel,0,SpringLayout.NORTH,panel);
-
-            boardPanel.addClickListener((x,y) -> {
-                Player tmp = controller.getCurrentPlayer();
-                statusLabel.setText(String.format("Turn : %s (%s)",tmp,tmp.getId()));
-            });
         }
     }
+    private static class OnlineHttpGameGUI extends LocalGameGUI{
+        private JSONObject jsonObject;
+        private static String ENDPOINT = "http://omok.atwebpages.com";
+        private static String INFO_ENDPOINT = ENDPOINT + "/info";
+        private static String NEW_GAME_ENDPOINT = ENDPOINT + "/new/?strategy=%s";
+        private static String PLAY_ENDPOINT = ENDPOINT + "/play/?pid=%s&x=%s&y=%s";
+        private static ExecutorService executorService = Executors.newFixedThreadPool(3);
+        public OnlineHttpGameGUI(){
+            super();
+            jsonObject = new JSONObject();
+        }
+        @Override
+        protected void setupPlayAction(){
+            boardPanel.addClickListener((x,y) -> {
+                Player tmp = controller.getCurrentPlayer();
+                controller.placeStone(x,y);
+                statusLabel.setText(String.format("Turn : %s (%s)",
+                        tmp,tmp.getId()));
+                executorService.submit(() -> {
+                    boardPanel.lockBoard();
+                    JSONObject obj = new JSONObject(Requests.sendRequest(
+                            String.format(PLAY_ENDPOINT,jsonObject.get("pid"),x,y)
+                    ));
+                    if(!obj.getBoolean("response")){
+                        JOptionPane.showMessageDialog(this,obj.getString("reason"));
+                        boardPanel.unlockBoard();
+                        return;
+                    }
+                    announceWinner();
+                    JSONObject moveObj = obj.getJSONObject("move");
+                    controller.placeStone(moveObj.getInt("x"),moveObj.getInt("y"));
+                    statusLabel.setText(String.format("Turn : %s (%s)",
+                            tmp,tmp.getId()));
+                    boardPanel.setRecentPlace(controller.getRecentPlace());
+                    boardPanel.unlockBoard();
+                    announceWinner();
+                });
+
+            });
+        }
+        protected void setupComboBox(){
+            JSONObject object = new JSONObject(Requests.sendRequest(INFO_ENDPOINT));
+            JSONArray arr = object.getJSONArray("strategies");
+            comboBox.removeAllItems();
+            for(int i = 0; i < arr.length(); i++){
+                comboBox.addItem(arr.get(i));
+            }
+        }
+        protected void play(){
+            if(boardPanel.isUnlocked()){
+                int out = JOptionPane.showConfirmDialog(this,"Confirm Restart");
+                if(out != 0) return;
+            }
+            executorService.submit(() -> {
+                JSONObject obj = new JSONObject(Requests.sendRequest(
+                        String.format(NEW_GAME_ENDPOINT,comboBox.getSelectedItem())));
+                if(obj.getBoolean("response")){
+                    jsonObject.put("pid",obj.getString("pid"));
+                    JOptionPane.showMessageDialog(this,"Game has Started.");
+                    boardPanel.unlockBoard();
+                }
+                else{
+                    JOptionPane.showMessageDialog(this,obj.getString("reason"));
+                }
+            });
+            HumanPlayer player = new HumanPlayer("Player");
+            player.setId(Player.ID.BLACK);
+            HumanPlayer bot = new HumanPlayer("Bot");
+            bot.setId(Player.ID.WHITE);
+            controller.setPlayers(player,bot);
+            controller.setStartingPlayer(controller.getPlayer());
+            controller.startGame();
+            boardPanel.reset();
+            statusLabel.setText(String.format("Turn : %s (%s)",
+                    controller.getCurrentPlayer(),controller.getCurrentPlayer().getId()));
+        }
+
+        @Override
+        protected void setTopPanel(JPanel panel) {
+            super.setTopPanel(panel);
+            setupComboBox();
+        }
+    }
+<<<<<<< Updated upstream
     private static class OnlineHttpGameGUI extends LocalGameGUI{
         private JSONObject jsonObject;
         private static String ENDPOINT = "http://omok.atwebpages.com";
@@ -204,6 +291,8 @@ public class GameGUIFactory {
             setupComboBox();
         }
     }
+=======
+>>>>>>> Stashed changes
     private static class OnlineSocketGameGUI extends GameGUI {
         RunnableNetworkGUI networkGUI;
         JLabel statusLabel;

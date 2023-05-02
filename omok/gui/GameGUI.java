@@ -7,10 +7,9 @@ import omok.game.*;
 public abstract class GameGUI extends JFrame{
     // global statics
     public static final int WIDTH = 300, HEIGHT = 420;
-    public static String RESOURCE_PATH = "res/";
+    public static String RESOURCE_PATH = "resources/";
 
     // instance variables
-//    public final LayoutManager layout = new BorderLayout();
     private JMenuBar menuBar;
     private JToolBar toolBar;
     protected BoardPanel boardPanel;
@@ -104,7 +103,7 @@ public abstract class GameGUI extends JFrame{
     protected JButton createCustomButton(String buttonText, String tooltip, String filepath){
         float square = 22;
         JButton button = new JButton(buttonText);
-        Image image = new ImageIcon(filepath).getImage();
+        Image image = Toolkit.getDefaultToolkit().getImage(filepath);
         button.setToolTipText(tooltip);
         button.setBorder(BorderFactory.createRaisedSoftBevelBorder());
         float scale = square / Math.max(image.getHeight(null),image.getWidth(null));
