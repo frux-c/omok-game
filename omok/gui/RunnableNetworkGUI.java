@@ -35,12 +35,6 @@ public class RunnableNetworkGUI{
         this.connectionEventListeners = new LinkedList<>();
         init();
     }
-//    public void sendMessage(String msg){
-//        if(out == null) return;
-//        ui.printToDisplay("< " + msg + "\n", true);
-//        out.println(msg);
-//        out.flush();
-//    }
     private void init(){
         /** create custom jpane to load */
         JProgressBar bar = new JProgressBar();
